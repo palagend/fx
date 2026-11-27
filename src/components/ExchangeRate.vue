@@ -132,13 +132,26 @@
           </div>
 
           <div class="loss-input-box">
-            <label>返现金额 ({{ to }})</label>
+            <div class="loss-input-header">
+              <label>返现金额（可选）</label>
+              <div class="currency-toggle">
+                <button
+                  v-for="c in [from, to]"
+                  :key="c"
+                  class="currency-toggle-btn"
+                  :class="{ active: cashbackCurrency === c }"
+                  @click="cashbackCurrency = c"
+                >
+                  {{ c }}
+                </button>
+              </div>
+            </div>
             <div class="loss-input-wrapper">
-              <span class="loss-symbol">{{ getCurrencySymbol(to) }}</span>
+              <span class="loss-symbol">{{ getCurrencySymbol(cashbackCurrency) }}</span>
               <input
                 type="number"
                 v-model.number="cashbackAmount"
-                placeholder="0.00（可选）"
+                placeholder="0.00"
                 @keyup.enter="calcLoss"
               />
             </div>
@@ -152,16 +165,16 @@
           <div class="loss-result" v-if="lossData.show">
             <div class="loss-grid">
               <div class="loss-item">
-                <span class="loss-item-label">本次损耗</span>
-                <span class="loss-item-value">{{ formatNumber(lossData.currentLoss) }} {{ to }}</span>
+                <span class="loss-item-label">{{ lossData.currentLoss < 0 ? '换汇优惠' : '本次损耗' }}</span>
+                <span class="loss-item-value">{{ formatNumber(Math.abs(lossData.currentLoss)) }} {{ to }}</span>
               </div>
               <div class="loss-item">
-                <span class="loss-item-label">每万元损耗</span>
-                <span class="loss-item-value">{{ formatNumber(lossData.per10000Loss) }} {{ to }}</span>
+                <span class="loss-item-label">{{ lossData.per10000Loss < 0 ? '每万元优惠' : '每万元损耗' }}</span>
+                <span class="loss-item-value">{{ formatNumber(Math.abs(lossData.per10000Loss)) }} {{ to }}</span>
               </div>
               <div class="loss-item highlight" :class="{ 'profit': lossData.lossRate < 0 }">
                 <span class="loss-item-label">{{ lossData.lossRate < 0 ? '换汇优惠' : '损耗率' }}</span>
-                <span class="loss-item-value">{{ lossData.lossRate.toFixed(2) }}%</span>
+                <span class="loss-item-value">{{ Math.abs(lossData.lossRate).toFixed(2) }}%</span>
               </div>
             </div>
 
@@ -169,15 +182,18 @@
             <div v-if="lossData.cashback > 0" class="loss-grid loss-grid-cashback">
               <div class="loss-item">
                 <span class="loss-item-label">返现金额</span>
-                <span class="loss-item-value">{{ formatNumber(lossData.cashback) }} {{ to }}</span>
+                <span class="loss-item-value">{{ formatNumber(lossData.cashback) }} {{ lossData.cashbackCurrency }}</span>
+                <span v-if="lossData.cashbackCurrency !== to" class="loss-item-sub">
+                  ≈ {{ formatNumber(lossData.cashbackInTo) }} {{ to }}
+                </span>
               </div>
               <div class="loss-item">
-                <span class="loss-item-label">返现后综合损耗</span>
-                <span class="loss-item-value">{{ formatNumber(lossData.netLoss) }} {{ to }}</span>
+                <span class="loss-item-label">{{ lossData.netLoss < 0 ? '综合收益' : '返现后综合损耗' }}</span>
+                <span class="loss-item-value">{{ formatNumber(Math.abs(lossData.netLoss)) }} {{ to }}</span>
               </div>
               <div class="loss-item highlight" :class="{ 'profit': lossData.netLossRate < 0 }">
                 <span class="loss-item-label">{{ lossData.netLossRate < 0 ? '综合收益' : '综合损耗率' }}</span>
-                <span class="loss-item-value">{{ lossData.netLossRate.toFixed(2) }}%</span>
+                <span class="loss-item-value">{{ Math.abs(lossData.netLossRate).toFixed(2) }}%</span>
               </div>
             </div>
           </div>
@@ -373,6 +389,8 @@ const rateFixed = ref('')
 const updateTime = ref('')
 const actualAmount = ref('')
 const cashbackAmount = ref('')
+// 返现货币：源货币 from 或到账货币 to
+const cashbackCurrency = ref('to')
 const loading = ref(false)
 const showLossSection = ref(false)
 const copySuccess = ref(false)
@@ -389,6 +407,8 @@ const lossData = ref({
   per10000Loss: 0,
   lossRate: 0,
   cashback: 0,
+  cashbackCurrency: '',
+  cashbackInTo: 0,
   netLoss: 0,
   netLossRate: 0
 })
@@ -634,9 +654,18 @@ const calcLoss = () => {
   const lossRate = (currentLoss / Number(result.value)) * 100
   const per10000Loss = (currentLoss / Number(amount.value)) * 10000
 
-  // 返现金额（按到账货币计），用于计算返现后综合损耗
+  // 返现金额，可按源货币或到账货币录入
   const cashback = Number(cashbackAmount.value) > 0 ? Number(cashbackAmount.value) : 0
-  const netLoss = currentLoss - cashback
+  const cashbackCur = cashback > 0 ? cashbackCurrency.value : to.value
+
+  // 折算为到账货币：按本次实际使用的汇率（理论到账 / 兑换金额）
+  let cashbackInTo = cashback
+  if (cashback > 0 && cashbackCur === from.value && Number(amount.value) > 0) {
+    const usedRate = Number(result.value) / Number(amount.value)
+    cashbackInTo = cashback * usedRate
+  }
+
+  const netLoss = currentLoss - cashbackInTo
   const netLossRate = (netLoss / Number(result.value)) * 100
 
   lossData.value = {
@@ -645,6 +674,8 @@ const calcLoss = () => {
     per10000Loss,
     lossRate,
     cashback,
+    cashbackCurrency: cashbackCur,
+    cashbackInTo,
     netLoss,
     netLossRate
   }
@@ -1161,6 +1192,50 @@ watch([from, to], () => {
 
 .loss-input-box {
   margin-bottom: 12px;
+}
+
+.loss-input-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.loss-input-header label {
+  margin-bottom: 0;
+}
+
+.currency-toggle {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: var(--input-bg, #f5f5f5);
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #e0e0e0);
+}
+
+.currency-toggle-btn {
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.currency-toggle-btn.active {
+  background: var(--primary-color, #1a73e8);
+  color: #fff;
+}
+
+.loss-item-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
 }
 
 .loss-input-box label {
