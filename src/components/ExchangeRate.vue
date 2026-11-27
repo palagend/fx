@@ -547,23 +547,25 @@ const getRate = async () => {
   loading.value = true
 
   try {
-    const primaryApiUrl = 'https://api.exchangerate.host/live'
+    // 主接口：自有服务端代理 exchangerate.dev（Key 仅保存在服务端环境变量中）
+    const primaryApiUrl = '/api/exchange-rate?base=' + from.value + '&symbols=' + to.value
+    // 备用接口：open.er-api.com（免费无 Key）
     const backupApiUrl = 'https://open.er-api.com/v6/latest/' + from.value
-    const apiKey = '750a5c496977bdfc9770fa43bd914d07'
 
     let rate = null
     let apiTime = null
 
     try {
-      const targetCurrencies = to.value
-      const primaryUrl = `${primaryApiUrl}?access_key=${apiKey}&source=${from.value}&currencies=${targetCurrencies}`
-      const response = await axios.get(primaryUrl)
+      const response = await axios.get(primaryApiUrl)
       const data = response.data
 
-      if (data.success) {
-        const rateKey = from.value + to.value
-        rate = data.quotes?.[rateKey]
-        apiTime = data.timestamp
+      if (data && data.success && data.data) {
+        rate = data.data.rates?.[to.value]
+        if (rate && data.data.timestamp) {
+          apiTime = Math.floor(new Date(data.data.timestamp).getTime() / 1000)
+        }
+      } else if (data && !data.success) {
+        console.log('Exchange rate API error:', data.error)
       }
     } catch (primaryError) {
       console.log('Primary API failed:', primaryError.message)
