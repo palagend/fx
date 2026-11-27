@@ -131,6 +131,19 @@
             </div>
           </div>
 
+          <div class="loss-input-box">
+            <label>返现金额 ({{ to }})</label>
+            <div class="loss-input-wrapper">
+              <span class="loss-symbol">{{ getCurrencySymbol(to) }}</span>
+              <input
+                type="number"
+                v-model.number="cashbackAmount"
+                placeholder="0.00（可选）"
+                @keyup.enter="calcLoss"
+              />
+            </div>
+          </div>
+
           <button class="calc-loss-btn" @click="calcLoss" :disabled="!actualAmount">
             <Icon icon="mdi:calculator" />
             <span>计算损耗</span>
@@ -149,6 +162,22 @@
               <div class="loss-item highlight" :class="{ 'profit': lossData.lossRate < 0 }">
                 <span class="loss-item-label">{{ lossData.lossRate < 0 ? '换汇优惠' : '损耗率' }}</span>
                 <span class="loss-item-value">{{ lossData.lossRate.toFixed(2) }}%</span>
+              </div>
+            </div>
+
+            <!-- 返现后综合损耗 -->
+            <div v-if="lossData.cashback > 0" class="loss-grid loss-grid-cashback">
+              <div class="loss-item">
+                <span class="loss-item-label">返现金额</span>
+                <span class="loss-item-value">{{ formatNumber(lossData.cashback) }} {{ to }}</span>
+              </div>
+              <div class="loss-item">
+                <span class="loss-item-label">返现后综合损耗</span>
+                <span class="loss-item-value">{{ formatNumber(lossData.netLoss) }} {{ to }}</span>
+              </div>
+              <div class="loss-item highlight" :class="{ 'profit': lossData.netLossRate < 0 }">
+                <span class="loss-item-label">{{ lossData.netLossRate < 0 ? '综合收益' : '综合损耗率' }}</span>
+                <span class="loss-item-value">{{ lossData.netLossRate.toFixed(2) }}%</span>
               </div>
             </div>
           </div>
@@ -343,6 +372,7 @@ const result = ref('')
 const rateFixed = ref('')
 const updateTime = ref('')
 const actualAmount = ref('')
+const cashbackAmount = ref('')
 const loading = ref(false)
 const showLossSection = ref(false)
 const copySuccess = ref(false)
@@ -357,7 +387,10 @@ const lossData = ref({
   show: false,
   currentLoss: 0,
   per10000Loss: 0,
-  lossRate: 0
+  lossRate: 0,
+  cashback: 0,
+  netLoss: 0,
+  netLossRate: 0
 })
 
 const toast = ref({
@@ -599,11 +632,19 @@ const calcLoss = () => {
   const lossRate = (currentLoss / Number(result.value)) * 100
   const per10000Loss = (currentLoss / Number(amount.value)) * 10000
 
+  // 返现金额（按到账货币计），用于计算返现后综合损耗
+  const cashback = Number(cashbackAmount.value) > 0 ? Number(cashbackAmount.value) : 0
+  const netLoss = currentLoss - cashback
+  const netLossRate = (netLoss / Number(result.value)) * 100
+
   lossData.value = {
     show: true,
     currentLoss,
     per10000Loss,
-    lossRate
+    lossRate,
+    cashback,
+    netLoss,
+    netLossRate
   }
 
   showToast('损耗计算完成', 'mdi:chart-line')
@@ -1195,6 +1236,12 @@ watch([from, to], () => {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
+}
+
+.loss-grid-cashback {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-color, #e0e0e0);
 }
 
 .loss-item {
