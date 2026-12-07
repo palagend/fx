@@ -162,7 +162,7 @@ export const USSTOCK_CONFIG = {
     'ORCL': 'simple-icons:oracle',
     'CRCL': 'simple-icons:circle',
     'SPCX': 'simple-icons:spacex',
-    'QQQ': 'mdi:chart-line',
+    'QQQ': 'noto-v1:mount-fuji',
     'QQQI': 'mdi:chart-box',
     'TCEHY': 'simple-icons:tencentqq',
     'ANT': 'simple-icons:anthropic',
