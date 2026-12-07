@@ -145,7 +145,7 @@ export const USSTOCK_CONFIG = {
     'SPCX': '#005288',      // 深蓝 - SpaceX 品牌色
     'QQQI': '#8E44AD',      // 紫罗兰 - QQQI 独特紫色，区别于其他
     'TCEHY': '#00A1E0',     // 天蓝 - 腾讯美股
-    'ANT': '#D97757',        // 陶土橙 - Anthropic 品牌色
+    'ANT': '#000000',        // 黑 - Anthropic 标志为白底黑字
     'QQQ': '#1E88E5',        // 亮蓝 - Nasdaq 100 指数蓝
     'BABA': '#FF6A00',       // 阿里橙 - 阿里巴巴品牌色
     'TDAQ': '#5C6BC0'        // 靛蓝 - TDAQ 专属色，区别于 QQQ 亮蓝
@@ -161,7 +161,7 @@ export const USSTOCK_CONFIG = {
     'BABA': 'simple-icons:alibabadotcom',
     'ORCL': 'simple-icons:oracle',
     'CRCL': 'simple-icons:circle',
-    'SPCX': 'mdi:rocket-launch',
+    'SPCX': 'simple-icons:spacex',
     'QQQ': 'mdi:chart-line',
     'QQQI': 'mdi:chart-box',
     'TCEHY': 'simple-icons:tencentqq',
