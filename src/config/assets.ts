@@ -142,7 +142,7 @@ export const USSTOCK_CONFIG = {
     'NVDA': '#76B900',      // 亮绿 - NVIDIA 品牌绿，保持不变
     'ORCL': '#C74634',      // 砖红 - Oracle 品牌红，区别于特斯拉
     'CRCL': '#00D4AA',      // 青绿 - Circle 稳定币清新色
-    'SPCX': '#005288',      // 深蓝 - SpaceX 品牌色
+    'SPCX': '#000000',      // 黑色 - SpaceX 品牌色
     'QQQI': '#8E44AD',      // 紫罗兰 - QQQI 独特紫色，区别于其他
     'TCEHY': '#00A1E0',     // 天蓝 - 腾讯美股
     'ANT': '#000000',        // 黑 - Anthropic 标志为白底黑字
