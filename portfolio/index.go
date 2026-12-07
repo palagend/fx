@@ -51,10 +51,10 @@ var supportedUSStocks = map[string]bool{
 	"BABA":  true,
 	"ORCL":  true,
 	"CRCL":  true,
-	"MSTR":  true,
+	"SPCX":  true,
 	"QQQI":  true,
 	"TCEHY": true,
-	"PURR":  true,
+	"ANT":   true,
 	"QQQ":   true,
 	"TDAQ":  true,
 }
