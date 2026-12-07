@@ -147,7 +147,8 @@ export const USSTOCK_CONFIG = {
     'TCEHY': '#00A1E0',     // 天蓝 - 腾讯美股
     'PURR': '#FF6B6B',      // 珊瑚红 - Petco 可爱红
     'QQQ': '#1E88E5',        // 亮蓝 - Nasdaq 100 指数蓝
-    'BABA': '#FF6A00'        // 阿里橙 - 阿里巴巴品牌色
+    'BABA': '#FF6A00',       // 阿里橙 - 阿里巴巴品牌色
+    'TDAQ': '#5C6BC0'        // 靛蓝 - TDAQ 专属色，区别于 QQQ 亮蓝
   } as Record<string, string>,
   ICONS: {
     'AAPL': 'logos:apple',
@@ -164,7 +165,8 @@ export const USSTOCK_CONFIG = {
     'QQQ': 'mdi:chart-line',
     'QQQI': 'mdi:chart-box',
     'TCEHY': 'simple-icons:tencentqq',
-    'PURR': 'token:hyper-evm'
+    'PURR': 'token:hyper-evm',
+    'TDAQ': 'mdi:chart-areaspline'
   } as Record<string, string>,
   NAMES: {
     'AAPL': 'Apple',
@@ -181,7 +183,8 @@ export const USSTOCK_CONFIG = {
     'QQQI': 'NEOS Nasdaq 100 Income',
     'TCEHY': 'Tencent',
     'PURR': 'HYPRLQD STR ORD',
-    'QQQ': 'Invesco Nasdaq 100'
+    'QQQ': 'Invesco Nasdaq 100',
+    'TDAQ': 'TappAlpha 创新100成长日收益ETF'
   } as Record<string, string>
 }
 
@@ -212,7 +215,7 @@ export const HKSTOCK_CONFIG = {
 export const AVAILABLE_ASSETS = {
   CRYPTO: ['BTC', 'ETH', 'BNB', 'SOL', 'TRX', 'HYPE', 'XRP', 'POL', 'DOGE', 'AVAX', 'ASTER', 'XPL'] as const,
   A_STOCK: ['600519', '000858', '000333', '002415', '300750', '601318', '600036', '000002'] as const,
-  US_STOCK: ['GOOG', 'TSLA', 'CRCL', 'QQQI', 'NVDA', 'AAPL', 'MSTR', 'AMZN', 'BABA', 'META', 'MSFT', 'ORCL', 'TCEHY', 'PURR', 'QQQ'] as const,
+  US_STOCK: ['GOOG', 'TSLA', 'CRCL', 'QQQI', 'NVDA', 'AAPL', 'MSTR', 'AMZN', 'BABA', 'META', 'MSFT', 'ORCL', 'TCEHY', 'PURR', 'QQQ', 'TDAQ'] as const,
   HK_STOCK: ['0700', '3690', '9988', '2318', '0005'] as const
 }
 

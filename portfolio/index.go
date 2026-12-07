@@ -56,6 +56,7 @@ var supportedUSStocks = map[string]bool{
 	"TCEHY": true,
 	"PURR":  true,
 	"QQQ":   true,
+	"TDAQ":  true,
 }
 
 // BusinessError 业务错误类型
