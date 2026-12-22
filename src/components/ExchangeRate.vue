@@ -166,6 +166,12 @@
             <span>计算损耗</span>
           </button>
 
+          <!-- 我的损耗记录：始终可见，无需先计算损耗 -->
+          <button class="view-loss-btn" @click="openLossRecords">
+            <Icon icon="mdi:clipboard-text-outline" />
+            <span>我的损耗记录</span>
+          </button>
+
           <div class="loss-result" v-if="lossData.show">
             <div class="loss-grid">
               <div class="loss-item">
@@ -210,16 +216,12 @@
                 maxlength="200"
                 placeholder="备注（如：招行 Visa 1234，方便区分哪张卡）"
               />
-              <div class="loss-save-actions">
-                <button class="save-loss-btn" @click="saveLossRecord" :disabled="savingLoss">
-                  <Icon :icon="savingLoss ? 'mdi:loading' : 'mdi:content-save-outline'" />
-                  <span>{{ savingLoss ? '保存中…' : '保存到记录' }}</span>
-                </button>
-                <button class="view-loss-btn" @click="openLossRecords">
-                  <Icon icon="mdi:clipboard-text-outline" />
-                  <span>我的损耗记录</span>
-                </button>
-              </div>
+          <div class="loss-save-actions">
+            <button class="save-loss-btn" @click="saveLossRecord" :disabled="savingLoss">
+              <Icon :icon="savingLoss ? 'mdi:loading' : 'mdi:content-save-outline'" />
+              <span>{{ savingLoss ? '保存中…' : '保存到记录' }}</span>
+            </button>
+          </div>
             </div>
           </div>
         </div>
@@ -1465,6 +1467,8 @@ watch([from, to], () => {
 }
 
 .view-loss-btn {
+  width: 100%;
+  margin-top: 10px;
   background: rgba(66, 153, 225, 0.1);
   color: #4299e1;
 }
