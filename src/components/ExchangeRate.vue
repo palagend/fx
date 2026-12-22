@@ -140,7 +140,7 @@
               <label>返现金额（可选）</label>
               <div class="currency-toggle">
                 <button
-                  v-for="c in [from, to]"
+                  v-for="c in cashbackCurrencyOptions"
                   :key="c"
                   class="currency-toggle-btn"
                   :class="{ active: cashbackCurrency === c }"
@@ -340,7 +340,7 @@
                 <div class="loss-record-row3">
                   <span v-if="item.cashback > 0" class="loss-record-cashback">
                     返现 {{ formatNumber(item.cashback) }} {{ item.cashback_currency || item.to_currency }}
-                    <template v-if="item.cashback > 0">· 返现前 {{ Math.abs(item.loss_rate).toFixed(2) }}%</template>
+                    <template v-if="item.cashback > 0">· 返现前{{ item.loss_rate < 0 ? '收益' : '损耗' }} {{ Math.abs(item.loss_rate).toFixed(2) }}%</template>
                   </span>
                   <button
                     class="loss-record-delete"
@@ -493,8 +493,15 @@ const rateFixed = ref('')
 const updateTime = ref('')
 const actualAmount = ref('')
 const cashbackAmount = ref('')
-// 返现货币：源货币 from 或到账货币 to
-const cashbackCurrency = ref('to')
+// 返现货币：默认美元，也可切换为源货币 from 或到账货币 to
+const cashbackCurrency = ref('USD')
+// 返现计价货币候选：USD 优先，加上源/到账货币并去重
+const cashbackCurrencyOptions = computed(() => {
+  const list = ['USD']
+  if (from.value) list.push(from.value)
+  if (to.value) list.push(to.value)
+  return [...new Set(list)]
+})
 const loading = ref(false)
 const showLossSection = ref(false)
 const copySuccess = ref(false)
@@ -752,7 +759,7 @@ const getRate = async () => {
   }
 }
 
-const calcLoss = () => {
+const calcLoss = async () => {
   if (!actualAmount.value || actualAmount.value <= 0) {
     showToast('请输入实际到账金额', 'mdi:alert-circle')
     return
@@ -762,15 +769,30 @@ const calcLoss = () => {
   const lossRate = (currentLoss / Number(result.value)) * 100
   const per10000Loss = (currentLoss / Number(amount.value)) * 10000
 
-  // 返现金额，可按源货币或到账货币录入
+  // 返现金额，可按美元、源货币或到账货币录入
   const cashback = Number(cashbackAmount.value) > 0 ? Number(cashbackAmount.value) : 0
   const cashbackCur = cashback > 0 ? cashbackCurrency.value : to.value
 
-  // 折算为到账货币：按本次实际使用的汇率（理论到账 / 兑换金额）
+  // 折算为到账货币：
+  // - 到账货币：直接抵扣
+  // - 源货币：按本次实际使用的汇率（理论到账 / 兑换金额）折算
+  // - 其他货币（如 USD 且不等于源/到账货币）：实时查询该货币到到账货币的汇率折算
   let cashbackInTo = cashback
   if (cashback > 0 && cashbackCur === from.value && Number(amount.value) > 0) {
     const usedRate = Number(result.value) / Number(amount.value)
     cashbackInTo = cashback * usedRate
+  } else if (cashback > 0 && cashbackCur !== to.value) {
+    try {
+      const response = await axios.get('/api/exchange-rate?base=' + cashbackCur + '&symbols=' + to.value)
+      const rate = response.data?.data?.rates?.[to.value]
+      if (!rate || rate <= 0) {
+        throw new Error('rate not found')
+      }
+      cashbackInTo = cashback * Number(rate)
+    } catch (e) {
+      showToast('获取' + cashbackCur + '→' + to.value + '汇率失败，无法折算返现', 'mdi:close-circle')
+      return
+    }
   }
 
   const netLoss = currentLoss - cashbackInTo
