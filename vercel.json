@@ -19,12 +19,20 @@
     {
       "src": "exchangerate/*.go",
       "use": "@vercel/go"
+    },
+    {
+      "src": "exchangeloss/*.go",
+      "use": "@vercel/go"
     }
   ],
   "routes": [
     {
       "src": "/api/exchange-rate",
       "dest": "exchangerate/index.go"
+    },
+    {
+      "src": "/api/exchange-loss",
+      "dest": "exchangeloss/index.go"
     },
     {
       "src": "/api/auth/(.*)",

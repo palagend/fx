@@ -85,6 +85,7 @@ func GetDB() *gorm.DB {
 			&models.Trade{},
 			&models.Holding{},
 			&models.ExchangeRate{},
+			&models.ExchangeLossRecord{},
 		); err != nil {
 			panic(fmt.Sprintf("failed to auto migrate: %v", err))
 		}

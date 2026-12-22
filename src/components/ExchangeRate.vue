@@ -196,6 +196,27 @@
                 <span class="loss-item-value">{{ Math.abs(lossData.netLossRate).toFixed(2) }}%</span>
               </div>
             </div>
+
+            <!-- 可选：持久化损耗详情 -->
+            <div class="loss-save-box">
+              <input
+                type="text"
+                class="loss-remark-input"
+                v-model="lossRemark"
+                maxlength="200"
+                placeholder="备注（如：招行 Visa 1234，方便区分哪张卡）"
+              />
+              <div class="loss-save-actions">
+                <button class="save-loss-btn" @click="saveLossRecord" :disabled="savingLoss">
+                  <Icon :icon="savingLoss ? 'mdi:loading' : 'mdi:content-save-outline'" />
+                  <span>{{ savingLoss ? '保存中…' : '保存到记录' }}</span>
+                </button>
+                <button class="view-loss-btn" @click="openLossRecords">
+                  <Icon icon="mdi:clipboard-text-outline" />
+                  <span>我的损耗记录</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </transition>
@@ -251,6 +272,51 @@
             <Icon icon="mdi:trash-can-outline" />
             <span>清空记录</span>
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 损耗记录弹窗（数据库持久化） -->
+    <div v-if="showLossRecordsModal" class="history-modal-overlay" @click="showLossRecordsModal = false">
+      <div class="history-modal" @click.stop>
+        <div class="history-modal-header">
+          <h3>
+            <Icon icon="mdi:clipboard-text-outline" />
+            <span>我的损耗记录</span>
+          </h3>
+          <button class="close-btn" @click="showLossRecordsModal = false">
+            <Icon icon="mdi:close" />
+          </button>
+        </div>
+        <div class="history-modal-body">
+          <div v-if="loadingLossRecords" class="loss-records-empty">加载中…</div>
+          <div v-else-if="lossRecords.length === 0" class="loss-records-empty">暂无记录，计算损耗后可保存到此处</div>
+          <div v-else class="history-list">
+            <div v-for="item in lossRecords" :key="item.id" class="history-item loss-record-item">
+              <div class="loss-record-main">
+                <div class="history-currency-pair">
+                  <span class="history-flag">{{ getCurrencyFlag(item.from_currency) }}</span>
+                  <span class="history-code">{{ item.from_currency }}</span>
+                  <Icon icon="mdi:arrow-right" class="history-arrow" />
+                  <span class="history-flag">{{ getCurrencyFlag(item.to_currency) }}</span>
+                  <span class="history-code">{{ item.to_currency }}</span>
+                </div>
+                <div class="history-details">
+                  <span class="history-amount">
+                    {{ formatNumber(item.amount) }} → {{ formatNumber(item.actual_amount) }}
+                  </span>
+                  <span class="history-rate" :class="{ 'loss-record-profit': item.net_loss < 0 }">
+                    {{ item.net_loss < 0 ? '收益' : '损耗' }} {{ formatNumber(Math.abs(item.net_loss)) }} {{ item.to_currency }}（{{ Math.abs(item.net_loss_rate).toFixed(2) }}%）
+                  </span>
+                  <span v-if="item.remark" class="loss-record-remark"><Icon icon="mdi:credit-card-outline" /> {{ item.remark }}</span>
+                </div>
+                <div class="loss-record-time">{{ formatRecordTime(item.created_at) }}</div>
+              </div>
+              <button class="loss-record-delete" @click="deleteLossRecord(item.id)" title="删除">
+                <Icon icon="mdi:close-circle-outline" />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -379,6 +445,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import axios from 'axios'
 import { Icon } from '@iconify/vue'
+import { apiClient } from '../api/axios'
 
 // 响应式数据
 const amount = ref('')
@@ -420,6 +487,13 @@ const toast = ref({
 })
 
 const history = ref([])
+
+// 损耗记录持久化（数据库）
+const lossRemark = ref('')
+const savingLoss = ref(false)
+const lossRecords = ref([])
+const showLossRecordsModal = ref(false)
+const loadingLossRecords = ref(false)
 
 // 货币数据
 const commonCurrencies = ref([
@@ -681,6 +755,96 @@ const calcLoss = () => {
   }
 
   showToast('损耗计算完成', 'mdi:chart-line')
+}
+
+// 格式化记录时间
+const formatRecordTime = (t) => {
+  if (!t) return ''
+  return new Date(t).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
+// 保存损耗详情到数据库（可选操作）
+const saveLossRecord = async () => {
+  if (!lossData.value.show) {
+    showToast('请先计算损耗', 'mdi:alert-circle')
+    return
+  }
+
+  savingLoss.value = true
+  try {
+    const payload = {
+      from_currency: from.value,
+      to_currency: to.value,
+      amount: Number(amount.value),
+      theoretical_amount: Number(result.value),
+      rate: Number(rateFixed.value) || (Number(amount.value) > 0 ? Number(result.value) / Number(amount.value) : 0),
+      actual_amount: Number(actualAmount.value),
+      current_loss: lossData.value.currentLoss,
+      per_10000_loss: lossData.value.per10000Loss,
+      loss_rate: lossData.value.lossRate,
+      cashback: lossData.value.cashback || 0,
+      cashback_currency: lossData.value.cashbackCurrency || '',
+      cashback_in_to: lossData.value.cashbackInTo || 0,
+      net_loss: lossData.value.netLoss,
+      net_loss_rate: lossData.value.netLossRate,
+      remark: (lossRemark.value || '').trim()
+    }
+    const response = await apiClient.post('/exchange-loss', payload)
+    if (response.data?.success) {
+      showToast('已保存到损耗记录', 'mdi:content-save-check-outline')
+    } else {
+      showToast(response.data?.error || '保存失败', 'mdi:close-circle')
+    }
+  } catch (err) {
+    const msg = err.response?.data?.error
+    if (err.response?.status === 401) {
+      showToast('请先登录后再保存', 'mdi:account-alert')
+    } else {
+      showToast(msg || '保存失败，请稍后重试', 'mdi:close-circle')
+    }
+  } finally {
+    savingLoss.value = false
+  }
+}
+
+// 打开损耗记录弹窗并拉取列表
+const openLossRecords = async () => {
+  showLossRecordsModal.value = true
+  loadingLossRecords.value = true
+  try {
+    const response = await apiClient.get('/exchange-loss?limit=100')
+    lossRecords.value = response.data?.data || []
+  } catch (err) {
+    if (err.response?.status === 401) {
+      showToast('请先登录后查看', 'mdi:account-alert')
+      showLossRecordsModal.value = false
+    } else {
+      showToast(err.response?.data?.error || '获取记录失败', 'mdi:close-circle')
+    }
+    lossRecords.value = []
+  } finally {
+    loadingLossRecords.value = false
+  }
+}
+
+// 删除一条损耗记录
+const deleteLossRecord = async (id) => {
+  try {
+    const response = await apiClient.delete(`/exchange-loss?id=${id}`)
+    if (response.data?.success) {
+      lossRecords.value = lossRecords.value.filter(r => r.id !== id)
+      showToast('记录已删除', 'mdi:trash-can-outline')
+    } else {
+      showToast(response.data?.error || '删除失败', 'mdi:close-circle')
+    }
+  } catch (err) {
+    showToast(err.response?.data?.error || '删除失败', 'mdi:close-circle')
+  }
 }
 
 const copyResult = () => {
@@ -1144,6 +1308,129 @@ watch([from, to], () => {
 .result-footer svg {
   width: 14px;
   height: 14px;
+}
+
+/* 损耗保存区 */
+.loss-save-box {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(0, 0, 0, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.loss-remark-input {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.6);
+  transition: border-color 0.2s;
+}
+
+.loss-remark-input:focus {
+  outline: none;
+  border-color: #4299e1;
+  background: #fff;
+}
+
+.loss-save-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.save-loss-btn,
+.view-loss-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.save-loss-btn {
+  background: #4299e1;
+  color: #fff;
+}
+
+.save-loss-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.view-loss-btn {
+  background: rgba(66, 153, 225, 0.1);
+  color: #4299e1;
+}
+
+.save-loss-btn:not(:disabled):hover,
+.view-loss-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(66, 153, 225, 0.25);
+}
+
+/* 损耗记录列表 */
+.loss-records-empty {
+  text-align: center;
+  padding: 24px 0;
+  color: #999;
+  font-size: 13px;
+}
+
+.loss-record-item {
+  position: relative;
+  padding-right: 36px;
+}
+
+.loss-record-main {
+  width: 100%;
+}
+
+.loss-record-remark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #805ad5;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.loss-record-profit {
+  color: #38a169 !important;
+}
+
+.loss-record-time {
+  font-size: 11px;
+  color: #aaa;
+  margin-top: 2px;
+}
+
+.loss-record-delete {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: none;
+  color: #ccc;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 50%;
+  transition: all 0.2s;
+}
+
+.loss-record-delete:hover {
+  color: #e53e3e;
+  background: rgba(229, 62, 62, 0.08);
 }
 
 /* 损耗卡片 */
