@@ -166,12 +166,6 @@
             <span>计算损耗</span>
           </button>
 
-          <!-- 我的损耗记录：始终可见，无需先计算损耗 -->
-          <button class="view-loss-btn" @click="openLossRecords">
-            <Icon icon="mdi:clipboard-text-outline" />
-            <span>我的损耗记录</span>
-          </button>
-
           <div class="loss-result" v-if="lossData.show">
             <div class="loss-grid">
               <div class="loss-item">
@@ -236,16 +230,22 @@
       </div>
     </Transition>
 
-    <!-- FAB 历史记录按钮 -->
-    <button
-      v-if="history.length > 0"
-      class="fab-history-btn"
-      @click="showHistoryModal = true"
-      title="最近查询"
-    >
-      <Icon icon="mdi:history" />
-      <span class="fab-badge" v-if="history.length > 0">{{ Math.min(history.length, 6) }}</span>
-    </button>
+    <!-- 查询记录入口组：最近查询 + 我的损耗记录，集中放置 -->
+    <div class="query-entry-group">
+      <button class="query-entry-btn" @click="showHistoryModal = true">
+        <span class="query-entry-icon">
+          <Icon icon="mdi:history" />
+          <span v-if="history.length > 0" class="query-entry-badge">{{ Math.min(history.length, 6) }}</span>
+        </span>
+        <span class="query-entry-label">最近查询</span>
+      </button>
+      <button class="query-entry-btn" @click="openLossRecords">
+        <span class="query-entry-icon">
+          <Icon icon="mdi:clipboard-text-outline" />
+        </span>
+        <span class="query-entry-label">损耗记录</span>
+      </button>
+    </div>
 
     <!-- 历史记录弹窗 -->
     <div v-if="showHistoryModal" class="history-modal-overlay" @click="showHistoryModal = false">
@@ -1440,8 +1440,7 @@ watch([from, to], () => {
   gap: 10px;
 }
 
-.save-loss-btn,
-.view-loss-btn {
+.save-loss-btn {
   flex: 1;
   display: flex;
   align-items: center;
@@ -1454,9 +1453,6 @@ watch([from, to], () => {
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
-}
-
-.save-loss-btn {
   background: #4299e1;
   color: #fff;
 }
@@ -1466,15 +1462,7 @@ watch([from, to], () => {
   cursor: not-allowed;
 }
 
-.view-loss-btn {
-  width: 100%;
-  margin-top: 10px;
-  background: rgba(66, 153, 225, 0.1);
-  color: #4299e1;
-}
-
-.save-loss-btn:not(:disabled):hover,
-.view-loss-btn:hover {
+.save-loss-btn:not(:disabled):hover {
   transform: translateY(-1px);
   box-shadow: 0 4px 10px rgba(66, 153, 225, 0.25);
 }
@@ -1979,52 +1967,64 @@ watch([from, to], () => {
   color: var(--text-secondary);
 }
 
-/* FAB 历史记录按钮 */
-.fab-history-btn {
-  position: fixed;
-  bottom: 90px;
-  right: 20px;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--primary-color), var(--primary-dark));
-  color: white;
+/* 查询记录入口组：最近查询 + 我的损耗记录 */
+.query-entry-group {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.query-entry-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 12px;
   border: none;
-  box-shadow: 0 4px 16px rgba(67, 97, 238, 0.4);
+  border-radius: 12px;
+  background: var(--bg-secondary, #f5f7fb);
+  color: var(--text-primary, #333);
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
+  transition: all 0.25s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.query-entry-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 14px rgba(67, 97, 238, 0.18);
+  color: var(--primary-color, #4361ee);
+}
+
+.query-entry-icon {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
-  transition: all 0.3s ease;
 }
 
-.fab-history-btn:hover {
-  transform: scale(1.05);
-  box-shadow: 0 6px 20px rgba(67, 97, 238, 0.5);
-}
-
-.fab-history-btn svg {
+.query-entry-icon svg {
   width: 24px;
   height: 24px;
 }
 
-.fab-badge {
+.query-entry-badge {
   position: absolute;
-  top: -2px;
-  right: -2px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
+  top: -6px;
+  right: -10px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   background: #f44336;
   color: white;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  border-radius: 10px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid var(--bg-primary);
 }
 
 /* 历史记录弹窗 */
