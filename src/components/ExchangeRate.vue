@@ -343,10 +343,17 @@
 
                 <!-- 第三行：返现明细 + 删除 -->
                 <div class="loss-record-row3">
-                  <span v-if="item.cashback > 0" class="loss-record-cashback">
-                    返现 {{ formatNumber(item.cashback) }} {{ item.cashback_currency || item.to_currency }}
-                    <template v-if="item.cashback > 0">· 返现前{{ item.loss_rate < 0 ? '收益' : '损耗' }} {{ Math.abs(item.loss_rate).toFixed(2) }}%</template>
-                  </span>
+                  <div class="loss-record-cashback">
+                    <template v-if="item.cashback > 0">
+                      <span class="cashback-amount">返现 {{ formatNumber(item.cashback) }} {{ item.cashback_currency || item.to_currency }}</span>
+                      <span class="rate-compare">
+                        <span class="rate-chip before" :class="{ profit: item.loss_rate < 0 }">返现前 {{ Math.abs(item.loss_rate).toFixed(2) }}%</span>
+                        <Icon icon="mdi:arrow-right" class="rate-compare-arrow" />
+                        <span class="rate-chip after" :class="{ profit: item.net_loss < 0 }">{{ Math.abs(item.net_loss_rate).toFixed(2) }}%</span>
+                      </span>
+                    </template>
+                    <span v-else class="rate-chip before" :class="{ profit: item.net_loss < 0 }">无返现 · {{ Math.abs(item.net_loss_rate).toFixed(2) }}%</span>
+                  </div>
                   <button
                     class="loss-record-delete"
                     :class="{ confirming: pendingDeleteId === item.id }"
@@ -1619,8 +1626,62 @@ watch([from, to], () => {
 }
 
 .loss-record-cashback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.cashback-amount {
   font-size: 11px;
   color: #a0aec0;
+  white-space: nowrap;
+}
+
+/* 返现前后比率对比 */
+.rate-compare {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.rate-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-chip.before {
+  color: var(--text-secondary);
+  background: rgba(160, 174, 192, 0.15);
+}
+
+.rate-chip.before.profit {
+  color: rgba(56, 161, 105, 0.7);
+  background: rgba(56, 161, 105, 0.08);
+}
+
+.rate-chip.after {
+  color: #e53e3e;
+  background: rgba(229, 62, 62, 0.1);
+}
+
+.rate-chip.after.profit {
+  color: #38a169;
+  background: rgba(56, 161, 105, 0.12);
+}
+
+.rate-compare-arrow {
+  width: 12px;
+  height: 12px;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .loss-record-delete {
