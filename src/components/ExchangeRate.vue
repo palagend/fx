@@ -325,17 +325,20 @@
                   <span class="loss-record-time">{{ formatRecordTime(item.created_at) }}</span>
                 </div>
 
-                <!-- 第二行：金额 + 净损耗 -->
+                <!-- 第二行：金额 + 净损耗比率徽章 -->
                 <div class="loss-record-row2">
                   <div class="loss-record-amounts">
                     <span class="loss-record-amount">{{ formatNumber(item.amount) }} {{ item.from_currency }}</span>
                     <Icon icon="mdi:arrow-right" class="loss-record-arrow" />
                     <span class="loss-record-amount strong">{{ formatNumber(item.actual_amount) }} {{ item.to_currency }}</span>
                   </div>
-                  <span class="loss-record-net" :class="{ profit: item.net_loss < 0 }">
-                    {{ item.net_loss < 0 ? '收益' : '损耗' }} {{ formatNumber(Math.abs(item.net_loss)) }}
+                  <div class="loss-record-rate" :class="{ profit: item.net_loss < 0 }">
                     <em>{{ Math.abs(item.net_loss_rate).toFixed(2) }}%</em>
-                  </span>
+                    <span>{{ item.net_loss < 0 ? '净收益率' : '净损耗率' }}</span>
+                  </div>
+                </div>
+                <div class="loss-record-net" :class="{ profit: item.net_loss < 0 }">
+                  {{ item.net_loss < 0 ? '收益' : '损耗' }} {{ formatNumber(Math.abs(item.net_loss)) }} {{ item.to_currency }}
                 </div>
 
                 <!-- 第三行：返现明细 + 删除 -->
@@ -1556,26 +1559,55 @@ watch([from, to], () => {
   flex-shrink: 0;
 }
 
-.loss-record-net {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-primary);
+/* 净损耗比率徽章（突出展示） */
+.loss-record-rate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgba(229, 62, 62, 0.08);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.loss-record-net em {
+.loss-record-rate em {
   font-style: normal;
-  font-size: 11px;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: #e53e3e;
+  font-variant-numeric: tabular-nums;
+}
+
+.loss-record-rate span {
+  font-size: 10px;
   font-weight: 500;
+  color: var(--text-muted);
+}
+
+.loss-record-rate.profit {
+  background: rgba(56, 161, 105, 0.1);
+}
+
+.loss-record-rate.profit em {
+  color: #38a169;
+}
+
+.loss-record-rate.profit span {
+  color: rgba(56, 161, 105, 0.75);
+}
+
+.loss-record-net {
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-secondary);
 }
 
 .loss-record-net.profit {
   color: #38a169;
-}
-
-.loss-record-net.profit em {
-  color: rgba(56, 161, 105, 0.8);
 }
 
 /* 第三行：返现明细 + 删除 */
