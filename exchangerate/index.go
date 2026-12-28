@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,8 +16,8 @@ import (
 )
 
 const (
-	// wiseBaseURL Wise 汇率换算页面基础地址（服务端抓取并解析，无 CORS 限制）
-	wiseBaseURL = "https://wise.com/gb/currency-converter"
+	// wiseLiveURL Wise 实时汇率 JSON 接口（页面 Mid-market rate 的真实数据来源，无需鉴权）
+	wiseLiveURL = "https://wise.com/rates/live"
 	// upstreamBaseURL exchangerate.dev API 基础地址（备用数据源）
 	upstreamBaseURL = "https://api.exchangerate.dev"
 	// maxRateLimitRetries 429 时最多重试次数
@@ -27,7 +26,7 @@ const (
 	maxRetryAfterSeconds = 60
 	// apiKey exchangerate.dev API Key（项目方确认非敏感，直接内置）
 	apiKey = "exr_live_4uEC1OycJbPB334JrYf6sNrOo7a-w85Ga234CTYz-NM"
-	// wiseUserAgent 服务端抓取页面使用的浏览器 User-Agent
+	// wiseUserAgent 请求 Wise 接口使用的浏览器 User-Agent
 	wiseUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 )
 
@@ -39,25 +38,26 @@ type RateResponse struct {
 	Timestamp int64   `json:"timestamp"` // 汇率时间（Unix 秒）
 }
 
-// wiseRateRegex 匹配页面内嵌 JSON 中的汇率字段:
-// "rate":{"value":6.69466,"providerTimestamp":1798420320000,...}
-var wiseRateRegex = regexp.MustCompile(`"rate":\{"value":([0-9.]+),"providerTimestamp":([0-9]+)`)
+// wiseLiveRate wise.com/rates/live 响应
+type wiseLiveRate struct {
+	Source string  `json:"source"`
+	Target string  `json:"target"`
+	Value  float64 `json:"value"`
+	Time   int64   `json:"time"` // 毫秒时间戳
+}
 
-// fetchFromWise 抓取 Wise 汇率换算页面并解析汇率（主源，服务端无 CORS 限制）:
-// GET {wiseURL}/{base-lower}-to-{target-lower}-rate?amount=1000
-//
-// 页面为 Next.js SSR 渲染，汇率以内嵌 JSON 形式存在于 HTML 中，
-// 通过 wiseRateRegex 提取 value（汇率）与 providerTimestamp（毫秒时间戳）。
+// fetchFromWise 请求 Wise 实时汇率 JSON 接口（主源，无需鉴权，无 CORS 限制）:
+// GET {wiseURL}?source=USD&target=CNY
+// 该接口即 Wise 换算页面 Mid-market rate 的真实数据来源
 func fetchFromWise(base string, target string) (*RateResponse, error) {
-	url := fmt.Sprintf("%s/%s-to-%s-rate?amount=1000", wiseURL, strings.ToLower(base), strings.ToLower(target))
+	url := fmt.Sprintf("%s?source=%s&target=%s", wiseURL, base, target)
 
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", wiseUserAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml")
-	req.Header.Set("Accept-Language", "en-GB,en;q=0.9")
+	req.Header.Set("Accept", "application/json")
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -72,38 +72,27 @@ func fetchFromWise(base string, target string) (*RateResponse, error) {
 		}
 	}
 
-	// 页面约 400-600KB，限制读取上限防止异常响应
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, fmt.Errorf("读取 Wise 页面失败: %w", err)
+	var rate wiseLiveRate
+	if err := json.NewDecoder(resp.Body).Decode(&rate); err != nil {
+		return nil, fmt.Errorf("解析 Wise 汇率响应失败: %w", err)
 	}
-
-	m := wiseRateRegex.FindSubmatch(body)
-	if m == nil {
-		return nil, &APIError{
-			Status:  http.StatusBadGateway,
-			Message: "wise: rate data not found in page",
-		}
-	}
-
-	rate, err := strconv.ParseFloat(string(m[1]), 64)
-	if err != nil {
+	if rate.Value <= 0 {
 		return nil, &APIError{
 			Status:  http.StatusBadGateway,
 			Message: "wise: invalid rate value",
 		}
 	}
 
-	tsMs, err := strconv.ParseInt(string(m[2]), 10, 64)
-	if err != nil {
-		tsMs = time.Now().UnixMilli()
+	ts := rate.Time / 1000
+	if ts <= 0 {
+		ts = time.Now().Unix()
 	}
 
 	return &RateResponse{
 		Source:    "wise",
 		Base:      base,
-		Rate:      rate,
-		Timestamp: tsMs / 1000,
+		Rate:      rate.Value,
+		Timestamp: ts,
 	}, nil
 }
 
@@ -120,7 +109,7 @@ func (e *APIError) Error() string {
 // 可注入项（便于测试）
 var (
 	// wiseURL 测试时可替换为 httptest 服务器
-	wiseURL = wiseBaseURL
+	wiseURL = wiseLiveURL
 	// upstreamURL 测试时可替换为 httptest 服务器
 	upstreamURL = upstreamBaseURL
 	// httpClient 上游 HTTP 客户端
