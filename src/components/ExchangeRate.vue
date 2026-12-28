@@ -41,6 +41,7 @@
       <div class="rate-bar" v-if="rateFixed">
         <span class="rate-label">实时汇率</span>
         <span class="rate-value">1 {{ from }} = {{ rateFixed }} {{ to }}</span>
+        <span class="rate-source" v-if="rateSource">数据源：{{ rateSourceLabel }}</span>
       </div>
 
       <!-- 金额输入区 -->
@@ -107,6 +108,10 @@
       <div class="result-footer" v-if="updateTime">
         <Icon icon="mdi:clock-outline" />
         <span>更新时间：{{ updateTime }}</span>
+        <span class="result-source" v-if="rateSource">
+          <Icon icon="mdi:database-outline" />
+          <span>数据源：{{ rateSourceLabel }}</span>
+        </span>
       </div>
     </div>
 
@@ -503,6 +508,21 @@ const to = ref('CNY')
 const result = ref('')
 const rateFixed = ref('')
 const updateTime = ref('')
+// 汇率数据来源标识（wise / exchangerate.dev / open.er-api.com）
+const rateSource = ref('')
+// 数据源展示名
+const rateSourceLabel = computed(() => {
+  switch (rateSource.value) {
+    case 'wise':
+      return 'Wise'
+    case 'exchangerate.dev':
+      return 'ExchangeRate.dev'
+    case 'open.er-api.com':
+      return 'ER-API'
+    default:
+      return rateSource.value
+  }
+})
 const actualAmount = ref('')
 const cashbackAmount = ref('')
 // 返现计价货币：源货币 from 或到账货币 to 两种模式，默认源货币
@@ -696,7 +716,7 @@ const getRate = async () => {
   loading.value = true
 
   try {
-    // 主接口：自有服务端代理 exchangerate.dev（Key 仅保存在服务端环境变量中）
+    // 主接口：自有服务端代理（主源 Wise，自动降级 exchangerate.dev）
     const primaryApiUrl = '/api/exchange-rate?base=' + from.value + '&symbols=' + to.value
     // 备用接口：open.er-api.com（免费无 Key）
     const backupApiUrl = 'https://open.er-api.com/v6/latest/' + from.value
@@ -704,14 +724,19 @@ const getRate = async () => {
     let rate = null
     let apiTime = null
 
+    rateSource.value = ''
+
     try {
       const response = await axios.get(primaryApiUrl)
       const data = response.data
 
       if (data && data.success && data.data) {
-        rate = data.data.rates?.[to.value]
+        rate = data.data.rate
+        if (data.data.source) {
+          rateSource.value = data.data.source
+        }
         if (rate && data.data.timestamp) {
-          apiTime = Math.floor(new Date(data.data.timestamp).getTime() / 1000)
+          apiTime = data.data.timestamp
         }
       } else if (data && !data.success) {
         console.log('Exchange rate API error:', data.error)
@@ -727,6 +752,7 @@ const getRate = async () => {
 
         if (backupData.rates && backupData.rates[to.value]) {
           rate = backupData.rates[to.value]
+          rateSource.value = 'open.er-api.com'
           apiTime = backupData.time_last_update_unix
             ? backupData.time_last_update_unix
             : null
@@ -1173,6 +1199,14 @@ watch([from, to], () => {
   color: var(--primary-color);
 }
 
+.rate-source {
+  font-size: 11px;
+  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(67, 97, 238, 0.08);
+}
+
 /* 金额输入区 */
 .amount-section {
   margin-bottom: 16px;
@@ -1417,6 +1451,15 @@ watch([from, to], () => {
 .result-footer svg {
   width: 14px;
   height: 14px;
+}
+
+.result-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 /* 损耗保存区 */
