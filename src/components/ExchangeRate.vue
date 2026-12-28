@@ -191,8 +191,9 @@
             <span class="net-conclusion-currency">{{ to }}</span>
             <span
               class="net-conclusion-rate"
+              :class="netGainStateClass"
               v-if="netState !== 'neutral'"
-            >（{{ Math.abs(lossData.netLossRate).toFixed(2) }}%）</span>
+            >（{{ signedRate(netGainRate) }}）</span>
           </div>
           <div class="net-conclusion-base">相对理论到账 {{ formatNumber(result) }} {{ to }}</div>
         </div>
@@ -229,15 +230,18 @@
             <span class="net-detail-value">{{ Math.abs(lossData.lossRate).toFixed(2) }}%</span>
           </div>
           <div class="net-detail-row" v-if="lossData.cashback > 0">
-            <span class="net-detail-label">计入返现后</span>
-            <span class="net-detail-value">{{ Math.abs(lossData.netLossRate).toFixed(2) }}%</span>
+            <span class="net-detail-label">计入返现后净损益率</span>
+            <span class="net-detail-value" :class="netGainStateClass">{{ signedRate(netGainRate) }}</span>
           </div>
           <div class="net-detail-row">
-            <span class="net-detail-label">每万元损耗</span>
-            <span class="net-detail-value">{{ formatNumber(Math.abs(lossData.per10000Loss)) }} {{ to }}</span>
+            <span class="net-detail-label">{{ lossData.cashback > 0 ? '每万元净损益' : '每万元损耗' }}</span>
+            <span
+              class="net-detail-value"
+              :class="lossData.cashback > 0 ? netGainStateClass : ''"
+            >{{ (lossData.cashback > 0 ? signedAmount(netGainPer10000) : formatNumber(Math.abs(lossData.per10000Loss))) }} {{ to }}</span>
           </div>
           <div class="net-detail-note">
-            损耗率相对理论到账金额计算；每万元指标相对兑换本金 {{ from }} 计算
+            正数为净赚、负数为净损；比率相对理论到账金额计算，每万元指标相对兑换本金 {{ from }} 计算
           </div>
         </div>
       </div>
@@ -586,6 +590,20 @@ const netState = computed(() => {
   if (Math.abs(d.netLossRate) < 0.05) return 'neutral'
   return d.netLoss < 0 ? 'profit' : 'loss'
 })
+
+// 净损益视角（正=净赚、负=净损耗，均相对理论到账）
+const netGainRate = computed(() => -lossData.value.netLossRate)
+// 每万元净损益：到账货币计价，相对兑换本金
+const netGainPer10000 = computed(() => {
+  if (Number(amount.value) <= 0) return 0
+  return (-lossData.value.netLoss / Number(amount.value)) * 10000
+})
+const netGainStateClass = computed(() =>
+  netState.value === 'profit' ? 'is-profit' : netState.value === 'loss' ? 'is-loss' : ''
+)
+// 带正负号展示：+ 为净赚、− 为净损
+const signedRate = (v) => (v > 0.005 ? '+' : v < -0.005 ? '−' : '') + Math.abs(v).toFixed(2) + '%'
+const signedAmount = (v) => (v > 0.005 ? '+' : v < -0.005 ? '−' : '') + formatNumber(Math.abs(v))
 
 const conclusionTitle = computed(() => {
   const d = lossData.value
@@ -1386,6 +1404,16 @@ watch(result, () => {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+}
+
+.net-detail-value.is-loss,
+.net-conclusion-rate.is-loss {
+  color: var(--net-loss-color);
+}
+
+.net-detail-value.is-profit,
+.net-conclusion-rate.is-profit {
+  color: var(--net-profit-color);
 }
 
 .net-detail-note {
