@@ -174,33 +174,71 @@
         </div>
       </div>
 
-      <!-- 综合损益：输入即联动展示 -->
-      <div class="net-result" v-if="lossData.show" :class="{ profit: lossData.netLoss < 0 }">
-        <div class="net-result-title">
-          综合损益{{ lossData.cashback > 0 ? '（返现已计入）' : '' }}
-        </div>
-        <div class="net-result-row">
-          <template v-if="lossData.cashback > 0">
-            <span class="net-before">
-              <em>{{ Math.abs(lossData.lossRate).toFixed(2) }}%</em>
-              <span>无返现偏差</span>
+      <!-- 综合损益：结论层 → 计算链 → 明细层，三层递进 -->
+      <div class="net-result" v-if="lossData.show" :class="['state-' + netState]">
+        <!-- ① 结论层：唯一视觉焦点，先给答案 -->
+        <div class="net-conclusion">
+          <div class="net-conclusion-head">
+            <Icon :icon="conclusionIcon" class="net-conclusion-icon" />
+            <span class="net-conclusion-label">{{ conclusionTitle }}</span>
+            <span v-if="lossData.cashback > 0" class="net-conclusion-tag">
+              <Icon icon="mdi:cash-refund" />
+              计入返现
             </span>
-            <Icon icon="mdi:arrow-right" class="net-arrow" />
-          </template>
-          <span class="net-after">
-            <em>{{ lossData.netLoss < 0 ? '净赚' : '净亏' }} {{ formatNumber(Math.abs(lossData.netLoss)) }} {{ to }}</em>
-            <span>{{ Math.abs(lossData.netLossRate).toFixed(2) }}%</span>
-          </span>
+          </div>
+          <div class="net-conclusion-value">
+            <em>{{ formatNumber(Math.abs(lossData.netLoss)) }}</em>
+            <span class="net-conclusion-currency">{{ to }}</span>
+            <span
+              class="net-conclusion-rate"
+              v-if="netState !== 'neutral'"
+            >（{{ Math.abs(lossData.netLossRate).toFixed(2) }}%）</span>
+          </div>
+          <div class="net-conclusion-base">相对理论到账 {{ formatNumber(result) }} {{ to }}</div>
         </div>
-        <div class="net-sub-line">
-          {{ lossData.currentLoss < 0 ? '换汇优惠' : '本次损耗' }} {{ formatNumber(Math.abs(lossData.currentLoss)) }} {{ to }}
-          · 每万元{{ lossData.per10000Loss < 0 ? '优惠' : '损耗' }} {{ formatNumber(Math.abs(lossData.per10000Loss)) }} {{ to }}
+
+        <!-- ② 计算链层：有返现时透明展示折算过程，消除"≈ 从哪来"的疑问 -->
+        <div class="net-calc" v-if="lossData.cashback > 0">
+          <div class="net-calc-row">
+            <span class="net-calc-label">换汇损耗</span>
+            <span class="net-calc-value is-loss">−{{ formatNumber(Math.abs(lossData.currentLoss)) }} {{ to }}</span>
+          </div>
+          <div class="net-calc-row">
+            <span class="net-calc-label">返现抵扣</span>
+            <span class="net-calc-value is-cashback">
+              +{{ formatNumber(lossData.cashback) }} {{ lossData.cashbackCurrency }}<template v-if="lossData.cashbackCurrency !== to"> ≈ {{ formatNumber(lossData.cashbackInTo) }} {{ to }}</template>
+            </span>
+          </div>
+          <div class="net-calc-rule" v-if="lossData.cashbackCurrency !== to">
+            <Icon icon="mdi:information-outline" />
+            返现按本次实际到手汇率 {{ lossData.usedRate.toFixed(4) }} 折算
+          </div>
+          <div class="net-calc-divider"></div>
+          <div class="net-calc-row is-total">
+            <span class="net-calc-label">{{ netState === 'profit' ? '净赚合计' : '净损耗合计' }}</span>
+            <span class="net-calc-value" :class="netState === 'profit' ? 'is-profit' : 'is-loss'">
+              {{ formatNumber(Math.abs(lossData.netLoss)) }} {{ to }}
+            </span>
+          </div>
         </div>
-        <div class="net-cashback-line" v-if="lossData.cashback > 0">
-          返现 {{ formatNumber(lossData.cashback) }} {{ lossData.cashbackCurrency }}
-          <template v-if="lossData.cashbackCurrency !== to">
-            ≈ {{ formatNumber(lossData.cashbackInTo) }} {{ to }}
-          </template>
+
+        <!-- ③ 明细层：小字两列，带口径标签，统一"损耗"术语 -->
+        <div class="net-detail">
+          <div class="net-detail-row">
+            <span class="net-detail-label">无返现损耗率</span>
+            <span class="net-detail-value">{{ Math.abs(lossData.lossRate).toFixed(2) }}%</span>
+          </div>
+          <div class="net-detail-row" v-if="lossData.cashback > 0">
+            <span class="net-detail-label">计入返现后</span>
+            <span class="net-detail-value">{{ Math.abs(lossData.netLossRate).toFixed(2) }}%</span>
+          </div>
+          <div class="net-detail-row">
+            <span class="net-detail-label">每万元损耗</span>
+            <span class="net-detail-value">{{ formatNumber(Math.abs(lossData.per10000Loss)) }} {{ to }}</span>
+          </div>
+          <div class="net-detail-note">
+            损耗率相对理论到账金额计算；每万元指标相对兑换本金 {{ from }} 计算
+          </div>
         </div>
       </div>
 
@@ -536,7 +574,29 @@ const lossData = ref({
   cashbackCurrency: '',
   cashbackInTo: 0,
   netLoss: 0,
-  netLossRate: 0
+  netLossRate: 0,
+  usedRate: 0
+})
+
+// 综合损益语义状态：profit 净赚 / loss 净损耗 / neutral 基本无损
+// 阈值 0.05%：微小数字用中性色，避免被颜色放大成"很亏/很赚"的心理暗示
+const netState = computed(() => {
+  const d = lossData.value
+  if (!d.show) return 'loss'
+  if (Math.abs(d.netLossRate) < 0.05) return 'neutral'
+  return d.netLoss < 0 ? 'profit' : 'loss'
+})
+
+const conclusionTitle = computed(() => {
+  const d = lossData.value
+  const scope = d.cashback > 0 ? '计入返现后' : '本次换汇'
+  if (netState.value === 'neutral') return '基本无损'
+  return scope + (netState.value === 'profit' ? '净赚' : '净损耗')
+})
+
+const conclusionIcon = computed(() => {
+  if (netState.value === 'neutral') return 'mdi:trending-neutral'
+  return netState.value === 'profit' ? 'mdi:trending-up' : 'mdi:trending-down'
 })
 
 const toast = ref({
@@ -791,8 +851,8 @@ const computeLoss = () => {
   // - 到账货币：直接抵扣
   // - 源货币：按本次实际使用的汇率（理论到账 / 兑换金额）折算
   let cashbackInTo = cashback
+  const usedRate = Number(amount.value) > 0 ? Number(result.value) / Number(amount.value) : 0
   if (cashback > 0 && cashbackCur === from.value && Number(amount.value) > 0) {
-    const usedRate = Number(result.value) / Number(amount.value)
     cashbackInTo = cashback * usedRate
   }
 
@@ -808,7 +868,8 @@ const computeLoss = () => {
     cashbackCurrency: cashbackCur,
     cashbackInTo,
     netLoss,
-    netLossRate
+    netLossRate,
+    usedRate
   }
   return true
 }
@@ -1134,93 +1195,204 @@ watch(result, () => {
   padding-top: 16px;
 }
 
-/* 综合损益对比压轴块（扁平：无底色盒，虚线分隔） */
+/* 综合损益压轴块：结论层 → 计算链 → 明细层（扁平：虚线分隔） */
 .net-result {
   margin-top: 12px;
   padding: 12px 0 0;
-  border-radius: 0;
-  background: transparent;
-  border: none;
   border-top: 1px dashed var(--border-color);
+  --net-loss-color: #e53935;
+  --net-profit-color: #2e7d32;
+  --net-neutral-color: var(--text-secondary, #999);
+  --net-cashback-color: #1565c0;
 }
 
-.net-result.profit {
-  background: transparent;
-  border-color: var(--border-color);
-}
-
-.net-result-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary, #888);
-  margin-bottom: 8px;
-}
-
-.net-result-row {
+/* ① 结论层：区域唯一视觉焦点 */
+.net-conclusion-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--net-loss-color);
 }
 
-.net-before {
+.net-result.state-profit .net-conclusion-head {
+  color: var(--net-profit-color);
+}
+
+.net-result.state-neutral .net-conclusion-head {
+  color: var(--net-neutral-color);
+}
+
+.net-conclusion-icon {
+  font-size: 18px;
+}
+
+.net-conclusion-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--net-cashback-color);
+  background: rgba(21, 101, 192, 0.08);
+}
+
+.net-conclusion-value {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 4px;
 }
 
-.net-before em {
+.net-conclusion-value em {
   font-style: normal;
-  font-size: 16px;
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--net-loss-color);
+}
+
+.net-result.state-profit .net-conclusion-value em {
+  color: var(--net-profit-color);
+}
+
+.net-result.state-neutral .net-conclusion-value em {
+  color: var(--net-neutral-color);
+}
+
+.net-conclusion-currency {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary, #888);
+}
+
+.net-conclusion-rate {
+  font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: #e53935;
+  color: var(--net-loss-color);
 }
 
-.net-result.profit .net-before em {
-  color: #999;
+.net-result.state-profit .net-conclusion-rate {
+  color: var(--net-profit-color);
 }
 
-.net-before span,
-.net-after span {
+.net-result.state-neutral .net-conclusion-rate {
+  color: var(--net-neutral-color);
+}
+
+.net-conclusion-base {
+  margin-top: 2px;
   font-size: 11px;
-  color: var(--text-secondary, #999);
+  color: var(--text-muted, #aaa);
 }
 
-.net-arrow {
-  font-size: 16px;
-  color: var(--text-secondary, #aaa);
+/* ② 计算链层：流水账式透明折算 */
+.net-calc {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-secondary, rgba(0, 0, 0, 0.02));
+}
+
+.net-calc-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.net-calc-row + .net-calc-row {
+  margin-top: 6px;
+}
+
+.net-calc-label {
+  color: var(--text-secondary, #888);
   flex-shrink: 0;
 }
 
-.net-after {
+.net-calc-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.net-calc-value.is-loss {
+  color: var(--net-loss-color);
+}
+
+.net-calc-value.is-profit {
+  color: var(--net-profit-color);
+}
+
+.net-calc-value.is-cashback {
+  color: var(--net-cashback-color);
+}
+
+.net-calc-rule {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-muted, #aaa);
+}
+
+.net-calc-rule svg {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.net-calc-divider {
+  margin: 8px 0;
+  border-top: 1px dashed var(--border-color);
+}
+
+.net-calc-row.is-total .net-calc-label {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.net-calc-row.is-total .net-calc-value {
+  font-size: 15px;
+}
+
+/* ③ 明细层：小字带口径标签 */
+.net-detail {
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
-.net-after em {
-  font-style: normal;
-  font-size: 19px;
-  font-weight: 700;
+.net-detail-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.net-detail-label {
+  color: var(--text-secondary, #888);
+}
+
+.net-detail-value {
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: #e53935;
+  color: var(--text-primary);
 }
 
-.net-result.profit .net-after em {
-  color: #2e7d32;
-}
-
-.net-cashback-line {
-  margin-top: 8px;
-  padding-top: 8px;
-  font-size: 12px;
-  color: var(--text-secondary, #888);
-}
-
-.net-sub-line {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--text-secondary, #888);
+.net-detail-note {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted, #aaa);
 }
 
 /* 损耗分析区（扁平：无卡片，始终展开） */
