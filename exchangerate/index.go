@@ -1,7 +1,6 @@
 // Package exchangerate 提供汇率查询服务端接口。
-// 主数据源: Wise 汇率端点 (https://api.wise.com/v1/rates)
+// 主数据源: Wise 汇率换算页面 (https://wise.com/gb/currency-converter/)
 // 备用数据源: exchangerate.dev (https://exchangerate.dev/docs)
-// Wise 需在环境变量 WISE_API_TOKEN 配置 API Token；未配置时直接使用备用源
 package exchangerate
 
 import (
@@ -9,7 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,8 +17,8 @@ import (
 )
 
 const (
-	// wiseBaseURL Wise 汇率 API 基础地址（需要 WISE_API_TOKEN）
-	wiseBaseURL = "https://api.wise.com/v1/rates"
+	// wiseBaseURL Wise 汇率换算页面基础地址（服务端抓取并解析，无 CORS 限制）
+	wiseBaseURL = "https://wise.com/gb/currency-converter"
 	// upstreamBaseURL exchangerate.dev API 基础地址（备用数据源）
 	upstreamBaseURL = "https://api.exchangerate.dev"
 	// maxRateLimitRetries 429 时最多重试次数
@@ -28,6 +27,8 @@ const (
 	maxRetryAfterSeconds = 60
 	// apiKey exchangerate.dev API Key（项目方确认非敏感，直接内置）
 	apiKey = "exr_live_4uEC1OycJbPB334JrYf6sNrOo7a-w85Ga234CTYz-NM"
+	// wiseUserAgent 服务端抓取页面使用的浏览器 User-Agent
+	wiseUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 )
 
 // RateResponse 统一返回给前端的汇率结构（附带数据源标识）
@@ -38,12 +39,82 @@ type RateResponse struct {
 	Timestamp int64   `json:"timestamp"` // 汇率时间（Unix 秒）
 }
 
-// wiseRate Wise /v1/rates 单条响应
-type wiseRate struct {
-	Source    string  `json:"source"`
-	Target    string  `json:"target"`
-	Rate      float64 `json:"rate"`
-	Timestamp string  `json:"time"`
+// wiseRateRegex 匹配页面内嵌 JSON 中的汇率字段:
+// "rate":{"value":6.69466,"providerTimestamp":1798420320000,...}
+var wiseRateRegex = regexp.MustCompile(`"rate":\{"value":([0-9.]+),"providerTimestamp":([0-9]+)`)
+
+// fetchFromWise 抓取 Wise 汇率换算页面并解析汇率（主源，服务端无 CORS 限制）:
+// GET {wiseURL}/{base-lower}-to-{target-lower}-rate?amount=1000
+//
+// 页面为 Next.js SSR 渲染，汇率以内嵌 JSON 形式存在于 HTML 中，
+// 通过 wiseRateRegex 提取 value（汇率）与 providerTimestamp（毫秒时间戳）。
+func fetchFromWise(base string, target string) (*RateResponse, error) {
+	url := fmt.Sprintf("%s/%s-to-%s-rate?amount=1000", wiseURL, strings.ToLower(base), strings.ToLower(target))
+
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", wiseUserAgent)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+	req.Header.Set("Accept-Language", "en-GB,en;q=0.9")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, &APIError{
+			Status:  resp.StatusCode,
+			Message: "wise: unexpected status code",
+		}
+	}
+
+	// 页面约 400-600KB，限制读取上限防止异常响应
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("读取 Wise 页面失败: %w", err)
+	}
+
+	m := wiseRateRegex.FindSubmatch(body)
+	if m == nil {
+		return nil, &APIError{
+			Status:  http.StatusBadGateway,
+			Message: "wise: rate data not found in page",
+		}
+	}
+
+	rate, err := strconv.ParseFloat(string(m[1]), 64)
+	if err != nil {
+		return nil, &APIError{
+			Status:  http.StatusBadGateway,
+			Message: "wise: invalid rate value",
+		}
+	}
+
+	tsMs, err := strconv.ParseInt(string(m[2]), 10, 64)
+	if err != nil {
+		tsMs = time.Now().UnixMilli()
+	}
+
+	return &RateResponse{
+		Source:    "wise",
+		Base:      base,
+		Rate:      rate,
+		Timestamp: tsMs / 1000,
+	}, nil
+}
+
+// APIError 上游 API 错误
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("upstream API error (status %d): %s", e.Status, e.Message)
 }
 
 // 可注入项（便于测试）
@@ -58,82 +129,6 @@ var (
 	retrySleep = time.Sleep
 )
 
-// APIError 上游 API 错误
-type APIError struct {
-	Status  int
-	Message string
-}
-
-func (e *APIError) Error() string {
-	return fmt.Sprintf("upstream API error (status %d): %s", e.Status, e.Message)
-}
-
-// parseWiseTime 解析 Wise 返回的 ISO8601 时间字符串为 Unix 秒
-func parseWiseTime(s string) int64 {
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t.Unix()
-	}
-	return time.Now().Unix()
-}
-
-// fetchFromWise 请求 Wise 最新汇率（主源，需要 API Token）:
-// GET {wiseURL}?source=USD&target=EUR
-// Header: Authorization: Bearer <WISE_API_TOKEN>
-// 未配置 WISE_API_TOKEN 时返回 nil, nil，由调用方直接走备用源
-func fetchFromWise(base string, target string) (*RateResponse, error) {
-	token := strings.TrimSpace(os.Getenv("WISE_API_TOKEN"))
-	if token == "" {
-		return nil, nil
-	}
-
-	url := fmt.Sprintf("%s?source=%s&target=%s", wiseURL, base, target)
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, &APIError{
-			Status:  resp.StatusCode,
-			Message: fmt.Sprintf("wise: unexpected response: %s", strings.TrimSpace(string(body))),
-		}
-	}
-
-	var rates []wiseRate
-	if err := json.NewDecoder(resp.Body).Decode(&rates); err != nil {
-		return nil, fmt.Errorf("解析 Wise 汇率响应失败: %w", err)
-	}
-	if len(rates) == 0 {
-		return nil, &APIError{Status: http.StatusBadGateway, Message: "wise: empty rates response"}
-	}
-
-	r := rates[0]
-	return &RateResponse{
-		Source:    "wise",
-		Base:      base,
-		Rate:      r.Rate,
-		Timestamp: parseWiseTime(r.Timestamp),
-	}, nil
-}
-
-// fetchLatest 请求 exchangerate.dev 最新汇率:
-// GET {upstreamURL}/v1/latest/{base}?symbols=EUR,GBP
-// Header: Authorization: Bearer <EXCHANGERATE_API_KEY>
-//
-// 错误处理:
-//   - 缺少 API Key 或 401: 立即停止，不重试
-//   - 429: 按 Retry-After 头等待后重试，最多 maxRateLimitRetries 次；
-//     Retry-After 超过 60 秒则直接停止
 // exchangerateDevLatest exchangerate.dev /v1/latest 响应
 type exchangerateDevLatest struct {
 	Result        string             `json:"result"`
