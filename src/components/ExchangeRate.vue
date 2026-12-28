@@ -1,17 +1,19 @@
 <template>
   <div class="exchange-rate-container">
-    <!-- 头部标题 -->
+    <!-- 头部标题 + 刷新 -->
     <header class="page-header">
       <h1 class="page-title">
         <Icon icon="mdi:swap-horizontal" />
         <span>汇率换算</span>
       </h1>
+      <button class="refresh-btn" @click="getRate(true)" :disabled="loading">
+        <Icon :icon="loading ? 'mdi:loading' : 'mdi:refresh'" :class="{ spin: loading }" />
+        <span>刷新</span>
+      </button>
     </header>
 
-    <!-- 卡片切换：输入视图 / 结果视图 -->
-    <Transition name="card-switch" mode="out-in">
-      <!-- 输入视图 -->
-      <div v-if="!resultView" key="input" class="main-card">
+    <!-- 单页流：输入 / 实时汇率 / 结果 / 损耗分析 同屏展示 -->
+    <div class="main-card">
       <!-- 货币选择行 -->
       <div class="currency-selector">
         <div class="currency-box" @click="showFromSelector = true">
@@ -37,11 +39,29 @@
         </div>
       </div>
 
-      <!-- 汇率信息条 -->
-      <div class="rate-bar" v-if="rateFixed">
-        <span class="rate-label">实时汇率</span>
-        <span class="rate-value">1 {{ from }} = {{ rateFixed }} {{ to }}</span>
-        <span class="rate-source" v-if="rateSource">数据源：{{ rateSourceLabel }}</span>
+      <!-- 实时汇率状态区 -->
+      <div class="rate-status" v-if="rateFixed">
+        <div class="rate-main">
+          <span class="rate-eq">1 {{ from }} =</span>
+          <span class="rate-num">{{ rateFixed }}</span>
+          <span class="rate-eq">{{ to }}</span>
+        </div>
+        <div class="rate-meta">
+          <span class="source-badge" :class="{ degraded: rateDegraded }">
+            {{ rateSourceLabel || '未知数据源' }}
+          </span>
+          <span class="rate-time" v-if="updateTime">
+            <Icon icon="mdi:clock-outline" />
+            报价时间 {{ updateTime }}
+          </span>
+        </div>
+        <div class="rate-degraded-tip" v-if="rateDegraded">
+          主源暂不可用，已自动降级 · 优先级：Wise → ExchangeRate.dev → ER-API
+        </div>
+      </div>
+      <div class="rate-status loading-status" v-else-if="loading">
+        <Icon icon="mdi:loading" class="spin" />
+        <span>正在获取汇率…</span>
       </div>
 
       <!-- 金额输入区 -->
@@ -50,10 +70,11 @@
           <span class="amount-symbol">{{ getCurrencySymbol(from) }}</span>
           <input
             type="number"
+            inputmode="decimal"
             v-model.number="amount"
             placeholder="0.00"
             class="amount-input"
-            @input="result = ''; rateFixed = ''"
+            @input="result = ''"
           />
           <button v-if="amount" class="clear-btn" @click="clearAmount">
             <Icon icon="mdi:close-circle" />
@@ -75,15 +96,10 @@
         </button>
       </div>
 
-      <!-- 换算按钮 -->
-      <button class="convert-btn" @click="getRate" :disabled="loading || !amount">
-        <Icon :icon="loading ? 'mdi:loading' : 'mdi:calculator-variant'" />
-        <span>{{ loading ? '计算中...' : '立即换算' }}</span>
-      </button>
       </div>
 
-      <!-- 结果视图 -->
-      <div v-else key="result" class="result-view">
+    <!-- 换算结果卡片（与输入同屏，输入即算） -->
+    <div class="result-section">
       <!-- 结果展示卡片 -->
       <div ref="resultCardRef" class="result-card" v-if="result" @click="copyResult">
       <div class="result-header">
@@ -115,125 +131,96 @@
       </div>
     </div>
 
-    <!-- 损耗计算卡片 -->
-    <div class="loss-card" v-if="result">
-      <div class="loss-header" @click="toggleLossSection">
-        <div class="loss-title">
-          <Icon icon="mdi:chart-line" />
-          <span>兑换损耗分析</span>
+    <!-- 兑换损耗分析（始终展开，输入联动） -->
+    <div class="loss-section" v-if="result">
+      <div class="loss-fields">
+        <div class="loss-field">
+          <label>实际到账金额 ({{ to }})</label>
+          <div class="loss-field-row">
+            <span class="loss-symbol">{{ getCurrencySymbol(to) }}</span>
+            <input
+              type="number"
+              inputmode="decimal"
+              v-model.number="actualAmount"
+              placeholder="0.00"
+            />
+          </div>
         </div>
-        <Icon :icon="showLossSection ? 'mdi:chevron-up' : 'mdi:chevron-down'" class="toggle-icon" />
+
+        <div class="loss-field">
+          <div class="loss-field-head">
+            <label>返现金额（可选）</label>
+            <div class="currency-toggle">
+              <button
+                v-for="m in ['from', 'to']"
+                :key="m"
+                class="currency-toggle-btn"
+                :class="{ active: cashbackCurrencyAs === m }"
+                @click="cashbackCurrencyAs = m"
+              >
+                {{ m === 'from' ? from : to }}
+              </button>
+            </div>
+          </div>
+          <div class="loss-field-row">
+            <span class="loss-symbol">{{ getCurrencySymbol(cashbackCurrency) }}</span>
+            <input
+              type="number"
+              inputmode="decimal"
+              v-model.number="cashbackAmount"
+              placeholder="0.00"
+            />
+          </div>
+        </div>
       </div>
 
-      <transition name="slide">
-        <div v-show="showLossSection" class="loss-body">
-          <div class="loss-input-box">
-            <label>实际到账金额 ({{ to }})</label>
-            <div class="loss-input-wrapper">
-              <span class="loss-symbol">{{ getCurrencySymbol(to) }}</span>
-              <input
-                type="number"
-                v-model.number="actualAmount"
-                placeholder="0.00"
-                @keyup.enter="calcLoss"
-              />
-            </div>
-          </div>
-
-          <div class="loss-input-box">
-            <div class="loss-input-header">
-              <label>返现金额（可选）</label>
-              <div class="currency-toggle">
-                <button
-                  v-for="m in ['from', 'to']"
-                  :key="m"
-                  class="currency-toggle-btn"
-                  :class="{ active: cashbackCurrencyAs === m }"
-                  @click="cashbackCurrencyAs = m"
-                >
-                  {{ m === 'from' ? from : to }}
-                </button>
-              </div>
-            </div>
-            <div class="loss-input-wrapper">
-              <span class="loss-symbol">{{ getCurrencySymbol(cashbackCurrency) }}</span>
-              <input
-                type="number"
-                v-model.number="cashbackAmount"
-                placeholder="0.00"
-                @keyup.enter="calcLoss"
-              />
-            </div>
-          </div>
-
-          <button class="calc-loss-btn" @click="calcLoss" :disabled="!actualAmount">
-            <Icon icon="mdi:calculator" />
-            <span>计算损耗</span>
-          </button>
-
-          <div class="loss-result" v-if="lossData.show">
-            <div class="loss-grid">
-              <div class="loss-item">
-                <span class="loss-item-label">{{ lossData.currentLoss < 0 ? '换汇优惠' : '本次损耗' }}</span>
-                <span class="loss-item-value">{{ formatNumber(Math.abs(lossData.currentLoss)) }} {{ to }}</span>
-              </div>
-              <div class="loss-item">
-                <span class="loss-item-label">{{ lossData.per10000Loss < 0 ? '每万元优惠' : '每万元损耗' }}</span>
-                <span class="loss-item-value">{{ formatNumber(Math.abs(lossData.per10000Loss)) }} {{ to }}</span>
-              </div>
-              <div class="loss-item highlight" :class="{ 'profit': lossData.lossRate < 0 }">
-                <span class="loss-item-label">{{ lossData.lossRate < 0 ? '换汇优惠' : '损耗率' }}</span>
-                <span class="loss-item-value">{{ Math.abs(lossData.lossRate).toFixed(2) }}%</span>
-              </div>
-            </div>
-
-            <!-- 返现后综合损耗 -->
-            <div v-if="lossData.cashback > 0" class="loss-grid loss-grid-cashback">
-              <div class="loss-item">
-                <span class="loss-item-label">返现金额</span>
-                <span class="loss-item-value">{{ formatNumber(lossData.cashback) }} {{ lossData.cashbackCurrency }}</span>
-                <span v-if="lossData.cashbackCurrency !== to" class="loss-item-sub">
-                  ≈ {{ formatNumber(lossData.cashbackInTo) }} {{ to }}
-                </span>
-              </div>
-              <div class="loss-item">
-                <span class="loss-item-label">{{ lossData.netLoss < 0 ? '综合收益' : '返现后综合损耗' }}</span>
-                <span class="loss-item-value">{{ formatNumber(Math.abs(lossData.netLoss)) }} {{ to }}</span>
-              </div>
-              <div class="loss-item highlight" :class="{ 'profit': lossData.netLossRate < 0 }">
-                <span class="loss-item-label">{{ lossData.netLossRate < 0 ? '综合收益' : '综合损耗率' }}</span>
-                <span class="loss-item-value">{{ Math.abs(lossData.netLossRate).toFixed(2) }}%</span>
-              </div>
-            </div>
-
-            <!-- 可选：持久化损耗详情 -->
-            <div class="loss-save-box">
-              <input
-                type="text"
-                class="loss-remark-input"
-                v-model="lossRemark"
-                maxlength="200"
-                placeholder="备注（如：招行 Visa 1234，方便区分哪张卡）"
-              />
-          <div class="loss-save-actions">
-            <button class="save-loss-btn" @click="saveLossRecord" :disabled="savingLoss">
-              <Icon :icon="savingLoss ? 'mdi:loading' : 'mdi:content-save-outline'" />
-              <span>{{ savingLoss ? '保存中…' : '保存到记录' }}</span>
-            </button>
-          </div>
-            </div>
-          </div>
+      <!-- 综合损益：输入即联动展示 -->
+      <div class="net-result" v-if="lossData.show" :class="{ profit: lossData.netLoss < 0 }">
+        <div class="net-result-title">
+          综合损益{{ lossData.cashback > 0 ? '（返现已计入）' : '' }}
         </div>
-      </transition>
-    </div>
+        <div class="net-result-row">
+          <template v-if="lossData.cashback > 0">
+            <span class="net-before">
+              <em>{{ Math.abs(lossData.lossRate).toFixed(2) }}%</em>
+              <span>无返现偏差</span>
+            </span>
+            <Icon icon="mdi:arrow-right" class="net-arrow" />
+          </template>
+          <span class="net-after">
+            <em>{{ lossData.netLoss < 0 ? '净赚' : '净亏' }} {{ formatNumber(Math.abs(lossData.netLoss)) }} {{ to }}</em>
+            <span>{{ Math.abs(lossData.netLossRate).toFixed(2) }}%</span>
+          </span>
+        </div>
+        <div class="net-sub-line">
+          {{ lossData.currentLoss < 0 ? '换汇优惠' : '本次损耗' }} {{ formatNumber(Math.abs(lossData.currentLoss)) }} {{ to }}
+          · 每万元{{ lossData.per10000Loss < 0 ? '优惠' : '损耗' }} {{ formatNumber(Math.abs(lossData.per10000Loss)) }} {{ to }}
+        </div>
+        <div class="net-cashback-line" v-if="lossData.cashback > 0">
+          返现 {{ formatNumber(lossData.cashback) }} {{ lossData.cashbackCurrency }}
+          <template v-if="lossData.cashbackCurrency !== to">
+            ≈ {{ formatNumber(lossData.cashbackInTo) }} {{ to }}
+          </template>
+        </div>
+      </div>
 
-        <!-- 返回修改 -->
-        <button class="back-to-edit-btn" @click="resultView = false">
-          <Icon icon="mdi:pencil-outline" />
-          <span>返回修改金额</span>
+      <!-- 可选：持久化损耗详情 -->
+      <div class="loss-save-box" v-if="lossData.show">
+        <input
+          type="text"
+          class="loss-remark-input"
+          v-model="lossRemark"
+          maxlength="200"
+          placeholder="备注（如：招行 Visa 1234，方便区分哪张卡）"
+        />
+        <button class="save-loss-btn" @click="saveLossRecord" :disabled="savingLoss">
+          <Icon :icon="savingLoss ? 'mdi:loading' : 'mdi:content-save-outline'" />
+          <span>{{ savingLoss ? '保存中…' : '保存到记录' }}</span>
         </button>
       </div>
-    </Transition>
+    </div>
+
+    </div>
 
     <!-- 查询记录入口组：最近查询 + 我的损耗记录，集中放置 -->
     <div class="query-entry-group">
@@ -530,7 +517,6 @@ const cashbackCurrencyAs = ref('from')
 // 返现计价货币代码：跟随当前兑换对自动推导
 const cashbackCurrency = computed(() => (cashbackCurrencyAs.value === 'to' ? to.value : from.value))
 const loading = ref(false)
-const showLossSection = ref(false)
 const copySuccess = ref(false)
 const showFromSelector = ref(false)
 const showToSelector = ref(false)
@@ -538,8 +524,8 @@ const showHistoryModal = ref(false)
 const currencySearch = ref('')
 const isSwapping = ref(false)
 const resultCardRef = ref(null)
-// 卡片切换：false=输入视图，true=结果视图
-const resultView = ref(false)
+// 数据源是否已降级（非 Wise 主源即视为降级）
+const rateDegraded = computed(() => !!rateSource.value && rateSource.value !== 'wise')
 
 const lossData = ref({
   show: false,
@@ -656,11 +642,10 @@ const formatCompactNumber = (num) => {
   return num.toLocaleString('zh-CN')
 }
 
-const setAmount = async (amt) => {
+const setAmount = (amt) => {
   amount.value = amt
   showToast(`已选择 ${formatCompactNumber(amt)}`, 'mdi:check')
-  // 快捷金额自动换算
-  await getRate()
+  // 换算由 amount 侦听器自动触发
 }
 
 const clearAmount = () => {
@@ -696,10 +681,6 @@ const selectToCurrency = (code) => {
   rateFixed.value = ''
 }
 
-const toggleLossSection = () => {
-  showLossSection.value = !showLossSection.value
-}
-
 const showToast = (text, icon = 'mdi:check') => {
   toast.value = { show: true, text, icon }
   setTimeout(() => {
@@ -707,8 +688,9 @@ const showToast = (text, icon = 'mdi:check') => {
   }, 2000)
 }
 
-const getRate = async () => {
-  if (!amount.value || amount.value <= 0) {
+const getRate = async (manual = false) => {
+  const hasAmount = !!amount.value && amount.value > 0
+  if (manual && !hasAmount) {
     showToast('请输入有效金额', 'mdi:alert-circle')
     return
   }
@@ -769,7 +751,10 @@ const getRate = async () => {
     }
 
     rateFixed.value = rate.toFixed(6)
-    result.value = (amount.value * rate).toFixed(2)
+    if (hasAmount) {
+      result.value = (amount.value * rate).toFixed(2)
+      saveToHistory()
+    }
 
     const time = apiTime ? new Date(apiTime * 1000) : new Date()
     updateTime.value = time.toLocaleString('zh-CN', {
@@ -780,11 +765,9 @@ const getRate = async () => {
       minute: '2-digit'
     })
 
-    saveToHistory()
-    showToast('换算成功', 'mdi:check')
-
-    // 卡片切换到结果视图
-    resultView.value = true
+    if (manual) {
+      showToast('换算成功', 'mdi:check')
+    }
   } catch (err) {
     showToast('网络错误，请检查连接', 'mdi:close-circle')
   } finally {
@@ -792,17 +775,15 @@ const getRate = async () => {
   }
 }
 
-const calcLoss = () => {
-  if (!actualAmount.value || actualAmount.value <= 0) {
-    showToast('请输入实际到账金额', 'mdi:alert-circle')
-    return
-  }
+// 静默计算损耗，返回是否计算成功（供侦听器即时重算使用）
+const computeLoss = () => {
+  if (!actualAmount.value || actualAmount.value <= 0 || !result.value) return false
 
   const currentLoss = Number(result.value) - actualAmount.value
   const lossRate = (currentLoss / Number(result.value)) * 100
   const per10000Loss = (currentLoss / Number(amount.value)) * 10000
 
-  // 返现金额，可按美元、源货币或到账货币录入
+  // 返现金额：填了即计入综合损益
   const cashback = Number(cashbackAmount.value) > 0 ? Number(cashbackAmount.value) : 0
   const cashbackCur = cashback > 0 ? cashbackCurrency.value : to.value
 
@@ -829,8 +810,7 @@ const calcLoss = () => {
     netLoss,
     netLossRate
   }
-
-  showToast('损耗计算完成', 'mdi:chart-line')
+  return true
 }
 
 // 格式化记录时间
@@ -968,14 +948,13 @@ const saveToHistory = () => {
   localStorage.setItem('exchangeRateHistory', JSON.stringify(history.value))
 }
 
-const loadHistory = async (item) => {
+const loadHistory = (item) => {
   from.value = item.from
   to.value = item.to
   amount.value = item.amount
   showHistoryModal.value = false
   showToast('已加载历史记录', 'mdi:history')
-  // 自动重新换算并定位
-  await getRate()
+  // 换算由 amount / 币种侦听器自动触发
 }
 
 const clearHistory = () => {
@@ -991,16 +970,338 @@ onMounted(() => {
   if (savedHistory) {
     history.value = JSON.parse(savedHistory)
   }
+  // 首屏即展示实时汇率
+  getRate(false)
 })
 
-// 监听货币变化
+// 即时换算：金额输入 debounce 后自动换算，无需点击按钮
+let convertTimer = null
+const scheduleConvert = (delay = 400) => {
+  if (convertTimer) clearTimeout(convertTimer)
+  convertTimer = setTimeout(() => getRate(false), delay)
+}
+
+watch(amount, (val) => {
+  result.value = ''
+  if (val && val > 0) {
+    scheduleConvert()
+  }
+})
+
+// 币种变化：清空旧结果并刷新实时汇率展示
 watch([from, to], () => {
   result.value = ''
   rateFixed.value = ''
+  lossData.value.show = false
+  if (amount.value > 0) {
+    scheduleConvert(300)
+  } else {
+    getRate(false)
+  }
+})
+
+// 损耗即时重算：到账金额 / 返现金额 / 返现开关 / 返现计价货币 变化即刷新
+watch([actualAmount, cashbackAmount, cashbackCurrencyAs], () => {
+  computeLoss()
+})
+
+// 换算结果变化时同步刷新损耗结果
+watch(result, () => {
+  computeLoss()
 })
 </script>
 
 <style scoped>
+/* ===== 单页流新增样式 ===== */
+
+/* 页头：标题 + 刷新按钮 */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  border: 1px solid rgba(67, 97, 238, 0.25);
+  border-radius: 999px;
+  background: rgba(67, 97, 238, 0.08);
+  color: var(--primary-color);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.refresh-btn:active {
+  transform: scale(0.96);
+}
+
+.refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* 实时汇率状态区（扁平：无底色盒） */
+.rate-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 4px;
+  margin-bottom: 16px;
+}
+
+.rate-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rate-eq {
+  font-size: 14px;
+  color: var(--text-secondary, #888);
+}
+
+.rate-num {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary-color);
+}
+
+.rate-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.source-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(46, 125, 50, 0.12);
+  color: #2e7d32;
+}
+
+.source-badge.degraded {
+  background: rgba(255, 152, 0, 0.15);
+  color: #e65100;
+}
+
+.rate-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary, #999);
+}
+
+.rate-degraded-tip {
+  font-size: 11px;
+  color: #e65100;
+}
+
+.loading-status {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary, #999);
+}
+
+/* 结果区块（与输入同屏，扁平分隔） */
+.result-section {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  border-top: 1px solid var(--border-color);
+  padding-top: 16px;
+}
+
+/* 综合损益对比压轴块（扁平：无底色盒，虚线分隔） */
+.net-result {
+  margin-top: 12px;
+  padding: 12px 0 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-top: 1px dashed var(--border-color);
+}
+
+.net-result.profit {
+  background: transparent;
+  border-color: var(--border-color);
+}
+
+.net-result-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, #888);
+  margin-bottom: 8px;
+}
+
+.net-result-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.net-before {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.net-before em {
+  font-style: normal;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #e53935;
+}
+
+.net-result.profit .net-before em {
+  color: #999;
+}
+
+.net-before span,
+.net-after span {
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+}
+
+.net-arrow {
+  font-size: 16px;
+  color: var(--text-secondary, #aaa);
+  flex-shrink: 0;
+}
+
+.net-after {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.net-after em {
+  font-style: normal;
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e53935;
+}
+
+.net-result.profit .net-after em {
+  color: #2e7d32;
+}
+
+.net-cashback-line {
+  margin-top: 8px;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary, #888);
+}
+
+.net-sub-line {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary, #888);
+}
+
+/* 损耗分析区（扁平：无卡片，始终展开） */
+.loss-section {
+  border-top: 1px solid var(--border-color);
+  padding-top: 14px;
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.section-title svg {
+  width: 20px;
+  height: 20px;
+  color: var(--primary-color);
+}
+
+.loss-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.loss-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loss-field label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.loss-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.loss-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.loss-field-row:focus-within {
+  border-bottom-color: var(--primary-color);
+}
+
+.loss-field-row input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+  outline: none;
+}
+
+.loss-field-row input::placeholder {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
 .exchange-rate-container {
   max-width: 480px;
   margin: 0 auto;
@@ -1083,12 +1384,12 @@ watch([from, to], () => {
 
 /* 主卡片 */
 .main-card {
-  background: var(--card-bg);
-  border-radius: 20px;
-  padding: 20px;
-  box-shadow: var(--shadow);
-  border: 1px solid var(--border-color);
-  margin-bottom: 16px;
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  border: none;
+  margin-bottom: 8px;
 }
 
 /* 货币选择器 */
@@ -1105,17 +1406,18 @@ watch([from, to], () => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 12px;
-  background: var(--input-bg);
-  border-radius: 14px;
+  padding: 10px 2px;
+  background: transparent;
+  border-radius: 0;
   cursor: pointer;
-  transition: all 0.2s;
-  border: 1px solid transparent;
+  transition: border-color 0.2s;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
 }
 
 .currency-box:hover {
-  border-color: var(--primary-color);
-  background: var(--bg-secondary);
+  border-bottom-color: var(--primary-color);
+  background: transparent;
 }
 
 .currency-flag {
@@ -1216,16 +1518,16 @@ watch([from, to], () => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 16px;
-  background: var(--input-bg);
-  border-radius: 14px;
-  border: 2px solid transparent;
-  transition: all 0.2s;
+  padding: 12px 2px;
+  background: transparent;
+  border-radius: 0;
+  border: none;
+  border-bottom: 2px solid var(--border-color);
+  transition: border-color 0.2s;
 }
 
 .amount-input-box:focus-within {
-  border-color: var(--primary-color);
-  background: var(--bg-secondary);
+  border-bottom-color: var(--primary-color);
 }
 
 .amount-symbol {
@@ -1286,27 +1588,28 @@ watch([from, to], () => {
 
 .quick-amount-btn {
   flex: 1;
-  min-width: 60px;
-  padding: 10px 8px;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--btn-secondary-bg);
-  color: var(--text-primary);
+  min-width: 48px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: color 0.2s;
 }
 
 .quick-amount-btn:hover {
-  border-color: var(--primary-color);
   color: var(--primary-color);
 }
 
 .quick-amount-btn.active {
-  background: var(--primary-color);
-  color: white;
-  border-color: var(--primary-color);
+  background: transparent;
+  color: var(--primary-color);
+  border-color: transparent;
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 /* 换算按钮 */
@@ -1342,38 +1645,38 @@ watch([from, to], () => {
   height: 20px;
 }
 
-/* 结果卡片 */
+/* 结果卡片（扁平：无底色，仅排版） */
 .result-card {
-  background: linear-gradient(135deg, var(--primary-color), var(--primary-dark));
-  border-radius: 20px;
-  padding: 20px;
-  color: white;
-  margin-bottom: 16px;
+  background: transparent;
+  border-radius: 0;
+  padding: 0 0 16px;
+  color: var(--text-primary);
+  margin-bottom: 0;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: none;
 }
 
 .result-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(67, 97, 238, 0.3);
+  transform: none;
+  box-shadow: none;
 }
 
 .result-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .result-label {
   font-size: 13px;
-  opacity: 0.9;
+  color: var(--text-secondary);
 }
 
 .copy-btn {
-  background: rgba(255, 255, 255, 0.2);
-  border: none;
-  color: white;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
   width: 36px;
   height: 36px;
   border-radius: 50%;
@@ -1385,11 +1688,14 @@ watch([from, to], () => {
 }
 
 .copy-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
+  border-color: var(--primary-color);
+  color: var(--primary-color);
 }
 
 .copy-btn.copied {
   background: #4caf50;
+  border-color: #4caf50;
+  color: white;
 }
 
 .copy-btn svg {
@@ -1410,25 +1716,27 @@ watch([from, to], () => {
 }
 
 .result-amount {
-  font-size: 24px;
-  font-weight: 600;
-  opacity: 0.9;
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .result-amount.highlight {
   font-size: 36px;
   font-weight: 700;
-  opacity: 1;
+  color: var(--primary-color);
+  font-variant-numeric: tabular-nums;
 }
 
 .result-currency {
-  font-size: 16px;
-  opacity: 0.8;
+  font-size: 15px;
+  color: var(--text-secondary);
 }
 
 .result-equals {
-  margin: 12px 0;
-  opacity: 0.6;
+  margin: 10px 0;
+  color: var(--text-muted);
+  opacity: 1;
 }
 
 .result-equals svg {
@@ -1441,11 +1749,11 @@ watch([from, to], () => {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
   font-size: 12px;
-  opacity: 0.8;
+  color: var(--text-secondary);
 }
 
 .result-footer svg {
@@ -1459,7 +1767,7 @@ watch([from, to], () => {
   gap: 4px;
   margin-left: 12px;
   padding-left: 12px;
-  border-left: 1px solid rgba(255, 255, 255, 0.2);
+  border-left: 1px solid var(--border-color);
 }
 
 /* 损耗保存区 */
@@ -1788,12 +2096,13 @@ watch([from, to], () => {
 
 /* 损耗卡片 */
 .loss-card {
-  background: var(--card-bg);
-  border-radius: 20px;
-  padding: 16px 20px;
-  box-shadow: var(--shadow);
-  border: 1px solid var(--border-color);
-  margin-bottom: 16px;
+  background: transparent;
+  border-radius: 0;
+  padding: 14px 0 0;
+  box-shadow: none;
+  border: none;
+  border-top: 1px solid var(--border-color);
+  margin-bottom: 8px;
 }
 
 .loss-header {
@@ -2479,7 +2788,7 @@ watch([from, to], () => {
 
 /* 深色模式适配 */
 .dark .result-card {
-  background: linear-gradient(135deg, #5a7bf7, #4a5fd9);
+  background: transparent;
 }
 
 .dark .rate-bar {
@@ -2497,9 +2806,6 @@ watch([from, to], () => {
     font-size: 20px;
   }
 
-  .main-card,
-  .result-card,
-  .loss-card,
   .history-card {
     padding: 16px;
     border-radius: 16px;
